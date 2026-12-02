@@ -3,15 +3,18 @@ package com.devflux.service;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 import org.eclipse.angus.mail.imap.IMAPFolder;
 import org.slf4j.Logger;
@@ -19,6 +22,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.devflux.encryption.EncryptionUtil;
+import com.devflux.entity.CustomerEntity;
+import com.devflux.entity.MailTemplateEntity;
 import com.devflux.entity.SenderAccount;
 import com.devflux.hazelcast.cachemanager.SettingCacheManager;
 
@@ -41,17 +46,15 @@ import jakarta.mail.internet.MimeMultipart;
 @Service
 public class MailService
 {
-	private static final Logger					OUT					= LoggerFactory.getLogger(MailService.class);
+	private static final Logger					OUT			= LoggerFactory.getLogger(MailService.class);
 
-	private static final int					THREADS				= 5;
+	private static final int					THREADS		= 5;
 
-	private static final int					CHUNK_SIZE			= 500;
-
-	private static final int					IMAP_APPEND_BATCH	= 50;
+	private static final int					CHUNK_SIZE	= 500;
 
 	private final SettingCacheManager			settingCacheManager;
 
-	private static final Map<String, String>	IMAP_HOSTS			= Map.of("smtpout.secureserver.net", "imap.secureserver.net",											// GoDaddy
+	private static final Map<String, String>	IMAP_HOSTS	= Map.of("smtpout.secureserver.net", "imap.secureserver.net",													// GoDaddy
 			"smtp.zoho.in", "imap.zoho.in", "smtp.zoho.com", "imap.zoho.com", "smtp.hostinger.com", "imap.hostinger.com", "smtp.office365.com", "outlook.office365.com");
 
 	MailService(SettingCacheManager settingCacheManager)
@@ -59,10 +62,10 @@ public class MailService
 		this.settingCacheManager = settingCacheManager;
 	}
 
-	public List<String> send(SenderAccount sender, String subject, String html, List<String> recipients, boolean isHtml)
+	public List<String> send(SenderAccount sender, String subject, String html, List<CustomerEntity> customerList, boolean isHtml)
 	{
 		List<String> sentOk = Collections.synchronizedList(new ArrayList<>());
-		if (recipients == null || recipients.isEmpty())
+		if (customerList == null || customerList.isEmpty())
 		{
 			return sentOk;
 		}
@@ -79,7 +82,7 @@ public class MailService
 
 		try
 		{
-			for (List<String> chunk : partition(recipients, CHUNK_SIZE))
+			for (List<CustomerEntity> chunk : partition(customerList, CHUNK_SIZE))
 			{
 				futures.add(pool.submit(() -> sendChunk(props, host, imapHost, user, pwd, subject, html, chunk, sentOk, isHtml)));
 			}
@@ -98,7 +101,7 @@ public class MailService
 		}
 		catch (InterruptedException e)
 		{
-			OUT.warn("Mail sending interrupted. Sent so far: {}/{}", sentOk.size(), recipients.size());
+			OUT.warn("Mail sending interrupted. Sent so far: {}/{}", sentOk.size(), customerList.size());
 			futures.forEach(f -> f.cancel(true));
 			pool.shutdownNow(); // stops pending chunks
 			Thread.currentThread().interrupt(); // restore the flag
@@ -108,7 +111,7 @@ public class MailService
 			pool.shutdown(); // no-op if already shut down
 		}
 
-		OUT.info("Sent {}/{} mails from {}", sentOk.size(), recipients.size(), user);
+		OUT.info("Sent {}/{} mails from {}", sentOk.size(), customerList.size(), user);
 		return sentOk;
 	}
 
@@ -116,8 +119,8 @@ public class MailService
 	// One chunk = one SMTP connection + one IMAP connection (own Session each,
 	// Transport is not thread-safe)
 	// ------------------------------------------------------------------
-	private void sendChunk(Properties baseProps, String host, String imapHost, String user, String pwd, String subject, String body, List<String> chunk, List<String> sentOk,
-			boolean isHtml)
+	private void sendChunk(Properties baseProps, String host, String imapHost, String user, String pwd, String subject, String body, List<CustomerEntity> chunk,
+			List<String> sentOk, boolean isHtml)
 	{
 		// copy so we don't mutate shared props across parallel chunks
 		Properties props = new Properties();
@@ -157,7 +160,7 @@ public class MailService
 
 			for (int i = 0; i < chunk.size(); i++)
 			{
-				String to = chunk.get(i);
+				CustomerEntity to = chunk.get(i);
 				try
 				{
 					if (!transport.isConnected())
@@ -177,11 +180,11 @@ public class MailService
 
 					message.setFrom(new InternetAddress(user));
 					message.setReplyTo(new Address[] { new InternetAddress(user) });
-					message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(to));
+					message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(to.getMailAddress()));
 					message.setSubject(subject, "UTF-8");
 					message.setSentDate(new Date());
 					message.setHeader("List-Unsubscribe", "<mailto:" + user + "?subject=unsubscribe>");
-
+					body = body.replace("{{name}}", to.getFirstName() + " " + to.getLastName());
 					if (isHtml)
 					{
 						// multipart/alternative: plain text first, HTML last
@@ -202,7 +205,7 @@ public class MailService
 
 					message.saveChanges();
 					transport.sendMessage(message, message.getAllRecipients());
-					sentOk.add(to);
+					sentOk.add(to.getMailAddress());
 					OUT.info("Mail sent: {} -> {}", user, to);
 
 					if (sent != null)
@@ -417,8 +420,10 @@ public class MailService
 		sender.setPassword(settingCacheManager.getByPropertyName("mailmate.smtp.password").getPropertyValue());
 		String subject = "Test Email from MailMate";
 		String html = "<h1>Test Email</h1><p>This is a test</p>";
-		List<String> recipients = new ArrayList<>();
-		recipients.add(toEmail);
+		List<CustomerEntity> recipients = new ArrayList<>();
+		CustomerEntity customerEntity = new CustomerEntity();
+		customerEntity.setMailAddress(toEmail);
+		recipients.add(customerEntity);
 		List<String> send = send(sender, subject, html, recipients, true);
 		System.out.println("Test email sent to: " + send);
 
@@ -427,5 +432,21 @@ public class MailService
 			return true;
 		}
 		return false;
+	}
+
+	public boolean send(List<CustomerEntity> customerList, MailTemplateEntity mailTemplateEntity)
+	{
+		System.out.println("====================" + mailTemplateEntity.getTemplateName());
+		SenderAccount sender = new SenderAccount();
+		sender.setEmail(settingCacheManager.getByPropertyName("mailmate.smtp.username").getPropertyValue());
+		sender.setPassword(settingCacheManager.getByPropertyName("mailmate.smtp.password").getPropertyValue());
+		String html = mailTemplateEntity.getBody();
+		String subject = mailTemplateEntity.getSubject();
+		boolean isHtml = mailTemplateEntity.getIsHtml();
+		List<String> sentList =  send(sender, subject, html, customerList, isHtml);
+		Set<String> sentSet = new HashSet<>(sentList);
+		Set<String> recipientList = customerList.stream().map(x->x.getMailAddress()).collect(Collectors.toSet());
+		return sentSet.containsAll(recipientList);
+		
 	}
 }

@@ -1,12 +1,17 @@
 package com.devflux.hazelcast.cachemanager;
 
-
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import com.devflux.entity.CustomerEntity;
 import com.devflux.entity.SchedulerCustomerMapping;
+import com.devflux.entity.SchedulerMailEntity;
 import com.devflux.hazelcast.util.CacheEnum;
 import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.map.IMap;
@@ -62,4 +67,32 @@ public class SchedulerCustomerMappingCacheManager
 	{
 		getMap().clear();
 	}
+
+	public Map<Long, List<CustomerEntity>> getCustomerSchedulerMap()
+	{
+		Map<Long, List<CustomerEntity>> resultMap = new HashMap<>();
+		for (Map.Entry<Long, SchedulerCustomerMapping> entrySet : getMap().entrySet())
+		{
+			SchedulerMailEntity mailEntity = entrySet.getValue().getSchedulerReport();
+			CustomerEntity customer = entrySet.getValue().getCustomer();
+			Long schedulerId = mailEntity.getId();
+			if (!customer.isActive() || !mailEntity.isActive())
+			{
+				continue;
+			}
+			if (resultMap.containsKey(schedulerId))
+			{
+				resultMap.get(schedulerId).add(customer);
+			}
+			else
+			{
+				List<CustomerEntity> tempList = new ArrayList<>();
+				tempList.add(customer);
+
+				resultMap.put(schedulerId, tempList);
+			}
+		}
+		return resultMap;
+	}
+
 }

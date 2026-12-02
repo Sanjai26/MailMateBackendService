@@ -98,14 +98,7 @@ public class CustomerService
 	public CustomerEntity changeUserStatus(Long id, boolean status)
 	{
 		CustomerEntity customerEntity = customerCacheManager.get(id);
-		if (status)
-		{
-			customerEntity.setActive(!status);
-		}
-		else
-		{
-			customerEntity.setActive(status);
-		}
+		customerEntity.setActive(status);
 		customerCacheManager.update(customerEntity);
 		customerRepository.save(customerEntity);
 		return customerEntity;

@@ -45,7 +45,15 @@ public class SchedulerMailController
 	@DeleteMapping("/schedulerMail/{id}")
 	public ResponseEntity<Void> deleteSchedulerMail(@PathVariable Long id)
 	{
-		schedulerMailService.deleteSchedulerMailById(id);
+		try
+		{
+			schedulerMailService.deleteSchedulerMailById(id);
+		}
+		catch (Exception e)
+		{
+			// TODO Auto-generated catch block
+			e.printStackTrace();
+		}
 		return new ResponseEntity<>(HttpStatus.NO_CONTENT);
 	}
 	

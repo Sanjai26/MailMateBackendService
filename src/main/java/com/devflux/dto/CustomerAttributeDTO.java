@@ -12,6 +12,20 @@ public class CustomerAttributeDTO
 		this.value = value;
 	}
 
+	public void setName(String name)
+	{
+		this.name = name;
+	}
+
+	public void setValue(String value)
+	{
+		this.value = value;
+	}
+
+	public CustomerAttributeDTO()
+	{
+	}
+
 	public String getName()
 	{
 		return name;

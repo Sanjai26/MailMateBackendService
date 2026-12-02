@@ -20,8 +20,8 @@ public class CustomerAttributeService
 	private CustomAttributeDefinitionRepository	attributeDefinitionRepository;
 
 	private CustomerAttributeOptionRepository	attributeOptionRepository;
-	
-	CustomerAttributeService( CustomAttributeDefinitionRepository attributeDefinitionRepository, CustomerAttributeOptionRepository attributeOptionRepository)
+
+	CustomerAttributeService(CustomAttributeDefinitionRepository attributeDefinitionRepository, CustomerAttributeOptionRepository attributeOptionRepository)
 	{
 		this.attributeDefinitionRepository = attributeDefinitionRepository;
 		this.attributeOptionRepository = attributeOptionRepository;
@@ -92,5 +92,52 @@ public class CustomerAttributeService
 			return attributeDefinitionDTO;
 		}
 		return attributeDefinitionDTO;
+	}
+
+	public Map<String, String> modifyCustomer(CutomAttributeDefinitionDTO attributeDefinitionDTO, long id)
+	{
+		Map<String, String> response = new HashMap<>();
+
+		CustomerAttributeDefinitionEntity entity;
+		try
+		{
+			entity = attributeDefinitionRepository.findById(id).orElse(null);
+
+			if (entity == null)
+			{
+				return null;
+			}
+			entity.setAttributeName(attributeDefinitionDTO.getAttributeName());
+			entity.setAttributeType(attributeDefinitionDTO.getAttributeType());
+			entity.setDisplayOrder(attributeDefinitionDTO.getOrder());
+			entity.setStatus(attributeDefinitionDTO.isStatus());
+
+			// mutate the managed collection, never replace it
+			if (entity.getOptions() == null)
+			{
+				entity.setOptions(new ArrayList<>());
+			}
+			entity.getOptions().clear();
+
+			if (attributeDefinitionDTO.getValues() != null)
+			{
+				for (String value : attributeDefinitionDTO.getValues())
+				{
+					CustomerAttributeOptionEntity optionEntity = new CustomerAttributeOptionEntity();
+					optionEntity.setOptionValue(value);
+					optionEntity.setAttributeDefinition(entity);
+					entity.getOptions().add(optionEntity);
+				}
+			}
+
+			entity = attributeDefinitionRepository.save(entity);
+			response.put("message", "Customer attribute " + entity.getAttributeName() + " updated successfully");
+		}
+		catch (Exception e)
+		{
+			response.put("message", "Error updating customer attribute: " + e.getMessage());
+		}
+
+		return response;
 	}
 }

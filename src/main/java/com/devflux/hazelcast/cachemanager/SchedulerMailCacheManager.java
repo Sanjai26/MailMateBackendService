@@ -1,6 +1,7 @@
 package com.devflux.hazelcast.cachemanager;
 
 import java.util.Collection;
+import java.util.List;
 
 import org.springframework.stereotype.Component;
 
@@ -40,6 +41,12 @@ public class SchedulerMailCacheManager
 	public Collection<SchedulerMailEntity> getAll()
 	{
 		return getMap().values();
+	}
+
+	// READ ALL
+	public List<SchedulerMailEntity> getAllActiveSchedulingMail()
+	{
+		return getMap().values().stream().filter(SchedulerMailEntity::isActive).toList();
 	}
 
 	// UPDATE

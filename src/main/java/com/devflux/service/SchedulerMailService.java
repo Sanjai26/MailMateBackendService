@@ -151,22 +151,29 @@ public class SchedulerMailService
 	@Transactional
 	public void deleteSchedulerMailById(long id)
 	{
-		if (!schedulerMailRepository.existsById(id))
+		try
 		{
-			throw new RuntimeException("Scheduler mail not found with id: " + id);
+			if (!schedulerMailRepository.existsById(id))
+			{
+				throw new RuntimeException("Scheduler mail not found with id: " + id);
+			}
+
+			List<Long> mappingIds = schedulerCustomerMappingCacheManager.getAll().stream()
+					.filter(mapping -> mapping.getSchedulerReport() != null && mapping.getSchedulerReport().getId() != null
+							&& mapping.getSchedulerReport().getId().equals(id))
+					.map(SchedulerCustomerMapping::getId)
+					.toList();
+
+			schedulerCustomerMappingRepository.deleteBySchedulerReportId(id);
+			mappingIds.forEach(schedulerCustomerMappingCacheManager::delete);
+
+			schedulerMailRepository.deleteById(id);
+			schedulerMailCacheManager.delete(id);
 		}
-
-		List<Long> mappingIds = schedulerCustomerMappingCacheManager.getAll().stream()
-				.filter(mapping -> mapping.getSchedulerReport() != null && mapping.getSchedulerReport().getId() != null
-						&& mapping.getSchedulerReport().getId().equals(id))
-				.map(SchedulerCustomerMapping::getId)
-				.toList();
-
-		schedulerCustomerMappingRepository.deleteBySchedulerReportId(id);
-		mappingIds.forEach(schedulerCustomerMappingCacheManager::delete);
-
-		schedulerMailRepository.deleteById(id);
-		schedulerMailCacheManager.delete(id);
+		catch (Exception e)
+		{
+			e.printStackTrace();
+		}
 	}
 
 	private SchedulerTemplateEntity getSchedulerTemplate(long id)
